@@ -1,0 +1,69 @@
+name: queue-probe
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+jobs:
+  # The required check. Prints what the event gives a job, then reads the labels of
+  # the pull request, from its number in the event or from the queue branch's name.
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Event
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          echo "event=$EVENT_NAME ref=$REF sha=$SHA"
+      - name: Event payload
+        env:
+          PAYLOAD: ${{ toJSON(github.event) }}
+        run: printf '%s\n' "$PAYLOAD"
+      - name: Find the pull request
+        id: pr
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            n="$PR_NUMBER"
+          else
+            # gh-readonly-queue/main/pr-<number>-<sha>
+            n=$(printf '%s\n' "$HEAD_REF" | sed -n 's#^refs/heads/gh-readonly-queue/[^/]*/pr-\([0-9][0-9]*\)-.*#\1#p')
+          fi
+          echo "head_ref=$HEAD_REF"
+          echo "number=$n"
+          echo "number=$n" >> "$GITHUB_OUTPUT"
+      - name: Read the labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ steps.pr.outputs.number }}
+        run: |
+          [ -n "$N" ] || { echo "no PR number found"; exit 0; }
+          gh api "repos/$GITHUB_REPOSITORY/issues/$N" --jq '[.labels[].name]'
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$N" --jq '[.labels[].name]|index("breaking-api")' | grep -qv null; then
+            echo "label breaking-api: PRESENT"
+          else
+            echo "label breaking-api: absent"
+          fi
+
+  # Skipped on merge_group by its own condition. Not a required check; the ruleset
+  # lists only "test". It shows how a skipped job appears in the queue's run.
+  pr-only:
+    name: pr-only
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "this job only runs on pull requests"
