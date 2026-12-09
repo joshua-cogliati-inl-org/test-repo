@@ -53,7 +53,8 @@ jobs:
         run: |
           [ -n "$N" ] || { echo "no PR number found"; exit 0; }
           gh api "repos/$GITHUB_REPOSITORY/issues/$N" --jq '[.labels[].name]'
-          if gh api "repos/$GITHUB_REPOSITORY/issues/$N" --jq '[.labels[].name]|index("breaking-api")' | grep -qv null; then
+          has=$(gh api "repos/$GITHUB_REPOSITORY/issues/$N" --jq '[.labels[].name] | any(. == "breaking-api")')
+          if [ "$has" = true ]; then
             echo "label breaking-api: PRESENT"
           else
             echo "label breaking-api: absent"
